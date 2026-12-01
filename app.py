@@ -1,10 +1,11 @@
 """Kora - Analyst Pipeline (Streamlit UI).   Run:  streamlit run app.py"""
 import hashlib
 import os
+import time
 import pandas as pd
 import streamlit as st
 
-from pipeline import llm, chat
+from pipeline import llm, chat, ui
 from pipeline.ingest import load_file
 from pipeline.run import run_pipeline
 from pipeline.report import render_report, render_pdf
@@ -12,29 +13,9 @@ from pipeline.sample import make_messy_sample
 from pipeline.transform import to_csv_bytes, to_parquet_bytes
 from pipeline.charts import auto_chart
 
-st.set_page_config(page_title="Kora · Analyst Pipeline", page_icon="◾", layout="centered")
-st.markdown("""
-<style>
-  #MainMenu, footer, [data-testid="stToolbar"] { visibility: hidden; }
-  .block-container { max-width: 1040px; padding-top: 3rem; padding-bottom: 5rem; }
-  h1 { font-weight: 600; letter-spacing: -0.02em; font-size: 1.9rem; margin-bottom: .1rem; }
-  h2, h3, h4 { font-weight: 600; letter-spacing: -0.01em; }
-  [data-testid="stCaptionContainer"] { color: #6B6B66; }
-  [data-testid="stMetric"] { background: transparent; border-top: 1px solid #E4E1DA; padding-top: .6rem; }
-  [data-testid="stMetricLabel"] { color: #6B6B66; font-size: .8rem; }
-  [data-testid="stMetricValue"] { font-weight: 600; font-size: 1.6rem; }
-  .stButton > button, .stDownloadButton > button { border-radius: 6px; border: 1px solid #D9D6CF;
-      background: #FAFAF8; color: #1A1A1A; box-shadow: none; }
-  .stButton > button:hover, .stDownloadButton > button:hover { border-color: #2F5D50; color: #2F5D50; }
-  .stTabs [data-baseweb="tab-list"] { gap: 1.4rem; border-bottom: 1px solid #E4E1DA; }
-  .stTabs [data-baseweb="tab"] { padding: .5rem 0; background: transparent; }
-  [data-testid="stFileUploaderDropzone"] { background: #F4F2EC; border: 1px dashed #CFCBC2; border-radius: 8px; }
-  [data-testid="stSidebar"] { border-right: 1px solid #E4E1DA; }
-  hr { border-color: #E4E1DA; }
-</style>
-""", unsafe_allow_html=True)
-st.title("Kora")
-st.caption("Analyst Pipeline · Messy data in. Clear answers out.")
+st.set_page_config(page_title="Kora · Analyst Pipeline", page_icon="◾", layout="wide")
+ui.inject_css()
+ui.hero()
 
 # ---------------- sidebar ----------------
 def _secret(name):
@@ -98,15 +79,21 @@ if up is not None:
             st.stop()
 
 if S.get("raw") is None:
-    st.info("Upload a file or click the sample button to begin.")
+    ui.empty_state()
     st.stop()
 
 if S.get("result") is None or st.button("Re-run with current settings"):
-    bar = st.progress(0.0, text="Starting...")
-    S.result = run_pipeline(S.raw, cfg, progress=lambda p, m: bar.progress(p, text=m))
+    ph = st.empty()
+
+    def _tick(p, m):
+        ph.markdown(ui.stepper(p, m), unsafe_allow_html=True)
+        time.sleep(0.25)          # lets the animation be seen on small files
+
+    S.result = run_pipeline(S.raw, cfg, progress=_tick)
     S.pop("report_html", None)
     S.pop("pdf", None)
-    bar.empty()
+    ph.empty()
+    st.toast("Analysis ready")
 
 R = S.result
 info, an = R["clean_info"], R["analysis"]
@@ -115,12 +102,14 @@ tabs = st.tabs(["Overview", "Cleaning", "Analysis", "Charts", "Report & export",
 
 # ---- Overview
 with tabs[0]:
-    c = st.columns(5)
-    c[0].metric("Rows", f"{info['rows_after']:,}", f"{info['rows_after'] - info['rows_before']:,}")
-    c[1].metric("Columns", info["cols_after"], info["cols_after"] - info["cols_before"])
-    c[2].metric("Duplicates removed", info.get("duplicates_removed", 0))
-    c[3].metric("Missing cells", f"{info['missing_after']:,}", f"{info['missing_after'] - info['missing_before']:,}")
-    c[4].metric("Outlier columns", len(info["outliers"]))
+    d_rows = info["rows_after"] - info["rows_before"]
+    ui.kpis([
+        ("Rows", info["rows_after"], f"{d_rows:+,} vs raw"),
+        ("Columns", info["cols_after"], f"{info['cols_after'] - info['cols_before']:+d} vs raw"),
+        ("Duplicates removed", info.get("duplicates_removed", 0), "cleaned"),
+        ("Missing cells", info["missing_after"], f"was {info['missing_before']:,}"),
+        ("Outlier columns", len(info["outliers"]), "flagged, not removed"),
+    ])
     if an.get("money_cols"):
         st.caption("Monetary columns shown in Indian Rupees (₹): " + ", ".join(an["money_cols"]))
     if R["llm_error"]:
