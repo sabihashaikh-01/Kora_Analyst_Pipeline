@@ -43,11 +43,14 @@ with st.sidebar:
             st.caption("Run `ollama pull " + (model or "llama3.2") + "` once, then keep Ollama running.")
         else:
             env = llm.ENV_KEYS[provider]
-            preset = _secret(env)
-            api_key = st.text_input("API key", type="password", value=preset,
-                                    help=f"Or set {env} as an environment variable / Streamlit secret.")
-            if preset and api_key == preset:
-                st.caption(f"Key loaded from {env}.")
+                       preset = _secret(env)          # stays on the server; never sent to the browser
+            if preset:
+                api_key = preset
+                st.caption("Using the key saved in Secrets (hidden).")
+            else:
+                api_key = st.text_input("API key", type="password", value="",
+                                        placeholder="Paste your free key",
+                                        help=f"Or save {env} in Streamlit Secrets.")
             if st.button("Test connection"):
                 try:
                     llm.call_llm(provider, "Reply with the single word: ok", model=model, api_key=api_key)
