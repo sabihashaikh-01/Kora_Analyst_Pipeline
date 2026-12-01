@@ -17,9 +17,8 @@ SERVER_KEYS = {}
 def label(provider):
     return {GEMINI: "Gemini", GROQ: "Groq", OLLAMA: "Ollama", AUTO: "Auto", RULE_BASED: "Rule-based"}.get(provider, provider)
 
-
 # Model names change over time - editable in the UI. Gemini falls back automatically (see below).
-DEFAULT_MODELS = {OLLAMA: "llama3.2", GROQ: "llama-3.3-70b-versatile", GEMINI: "gemini-3.5-flash"}
+DEFAULT_MODELS = {OLLAMA: "llama3.2", GROQ: "openai/gpt-oss-120b", GEMINI: "gemini-3.5-flash"}
 ENV_KEYS = {GROQ: "GROQ_API_KEY", GEMINI: "GEMINI_API_KEY"}
 
 
@@ -100,6 +99,61 @@ def _gemini(prompt, system, model, api_key, timeout, quick=False):
                        "). Type a valid model name in the sidebar.")
 
 
+GROQ_FALLBACKS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
+_GROQ_BASE = "https://api.groq.com/openai/v1"
+_GROQ_SKIP = ("whisper", "orpheus", "guard", "safeguard", "tts", "embed")
+
+
+def list_groq_models(api_key):
+    """Chat models this Groq key can actually use (best-looking first)."""
+    r = requests.get(f"{_GROQ_BASE}/models", headers={"Authorization": f"Bearer {api_key}"}, timeout=30)
+    r.raise_for_status()
+    ids = [m["id"] for m in r.json().get("data", []) if not any(s in m["id"] for s in _GROQ_SKIP)]
+    pref = ["gpt-oss-120b", "gpt-oss-20b", "llama-3.3", "llama-3.1", "llama-4", "qwen"]
+    return sorted(ids, key=lambda i: next((k for k, p in enumerate(pref) if p in i), 99))
+
+
+def _groq(prompt, system, model, api_key, timeout):
+    """Try the chosen model, then fallbacks, then whatever the API says this key can use."""
+    headers = {"Authorization": f"Bearer {api_key}"}
+    tried, discovered = [], False
+    candidates = [model] + [m for m in GROQ_FALLBACKS if m != model]
+    while candidates:
+        m = candidates.pop(0)
+        tried.append(m)
+        for attempt in range(2):
+            r = requests.post(f"{_GROQ_BASE}/chat/completions", timeout=timeout, headers=headers, json={
+                "model": m, "temperature": 0.2,
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]})
+            if r.status_code in RETRYABLE and attempt == 0:
+                time.sleep(1.5)
+                continue
+            break
+        if r.status_code in RETRYABLE:
+            continue
+        low = r.text.lower()
+        if r.status_code in (400, 403, 404) and any(k in low for k in (
+                "model_not_found", "does not exist", "do not have access", "decommissioned", "not supported")):
+            if not candidates and not discovered:
+                discovered = True
+                try:
+                    candidates = [x for x in list_groq_models(api_key) if x not in tried][:4]
+                except Exception:
+                    pass
+            continue
+        if r.status_code == 429:
+            raise RuntimeError("Groq free-tier rate limit hit. Wait a minute and re-run.")
+        if r.status_code == 401:
+            raise RuntimeError("Groq rejected the API key. Check it at console.groq.com/keys.")
+        r.raise_for_status()
+        text = (r.json()["choices"][0]["message"].get("content") or "").strip()
+        if not text:
+            raise RuntimeError("Groq returned an empty response.")
+        return text
+    raise RuntimeError("No working Groq model found (tried: " + ", ".join(tried) +
+                       "). Check console.groq.com/settings/limits or type a model name in the sidebar.")
+
+
 def call_llm(provider, prompt, system="You are a careful senior data analyst.", model="",
              api_key="", ollama_url="http://localhost:11434", timeout=120, quick=False) -> str:
     if provider == AUTO:
@@ -117,12 +171,7 @@ def call_llm(provider, prompt, system="You are a careful senior data analyst.", 
         if provider == GROQ:
             if not api_key:
                 raise RuntimeError("Groq API key missing (free at console.groq.com).")
-            r = requests.post("https://api.groq.com/openai/v1/chat/completions", timeout=timeout,
-                              headers={"Authorization": f"Bearer {api_key}"},
-                              json={"model": model, "temperature": 0.2, "messages": [
-                                  {"role": "system", "content": system}, {"role": "user", "content": prompt}]})
-            r.raise_for_status()
-            return r.json()["choices"][0]["message"]["content"].strip()
+            return _groq(prompt, system, model, api_key, timeout)
 
         if provider == GEMINI:
             if not api_key:
