@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }}</title>
+<script>document.documentElement.classList.add('js')</script>
 <style>
   :root { --bg:#FAFAF8; --ink:#1A1A1A; --muted:#6B6B66; --line:#E4E1DA; --accent:#2F5D50; }
   * { box-sizing:border-box; }
@@ -28,6 +29,19 @@
   .tbl td { padding:6px 10px 6px 0; border-bottom:1px solid var(--line); }
   .scroll { overflow-x:auto; }
   .tag { color:var(--accent); }
+  header { position:relative; }
+  header::before { content:""; position:absolute; right:-60px; top:-40px; width:340px; height:340px; border-radius:50%; z-index:-1;
+    background:radial-gradient(circle,rgba(47,93,80,.16),transparent 68%); animation:float 9s ease-in-out infinite alternate; }
+  header h1 { background:linear-gradient(100deg,#1A1A1A 0%,#2F5D50 40%,#6F9283 55%,#1A1A1A 100%); background-size:220% auto;
+    -webkit-background-clip:text; background-clip:text; color:transparent; animation:shine 8s linear infinite; }
+  @keyframes shine { to { background-position:220% center; } }
+  @keyframes float { from { transform:translate(0,0) scale(1); } to { transform:translate(-30px,24px) scale(1.15); } }
+  .js .reveal { opacity:0; transform:translateY(16px); transition:opacity .8s cubic-bezier(.2,.7,.2,1), transform .8s cubic-bezier(.2,.7,.2,1); }
+  .js .reveal.in { opacity:1; transform:none; }
+  .kpi { transition:transform .25s; } .kpi:hover { transform:translateY(-3px); }
+  figure { transition:transform .3s; } figure:hover { transform:translateY(-2px); }
+  @media (prefers-reduced-motion:reduce) { * { animation:none !important; transition:none !important; } .js .reveal { opacity:1; transform:none; } }
+  @media print { header::before { display:none; } header h1 { color:#1A1A1A; -webkit-text-fill-color:#1A1A1A; background:none; } .js .reveal { opacity:1; transform:none; } }
   footer { padding-top:24px; color:var(--muted); font-size:12px; }
   @media print { section { break-inside:avoid; } .wrap { padding:0; } }
 </style>
@@ -37,22 +51,22 @@
 <header><h1>{{ title }}</h1><p>{{ generated }} &middot; insights: <span class="tag">{{ engine }}</span>{% if money_cols %}<br>All monetary values are in Indian Rupees (₹): {{ money_cols|join(", ") }}{% endif %}</p></header>
 
 <div class="kpis">
-  {% for k in kpis %}<div class="kpi"><div class="v">{{ k.value }}</div><div class="l">{{ k.label }}</div></div>{% endfor %}
+  {% for k in kpis %}<div class="kpi reveal"><div class="v">{{ k.value }}</div><div class="l">{{ k.label }}</div></div>{% endfor %}
 </div>
 
-<section class="summary" style="border-top:1px solid var(--line)">{{ insights_html|safe }}</section>
+<section class="reveal summary" style="border-top:1px solid var(--line)">{{ insights_html|safe }}</section>
 
-<section>
+<section class="reveal">
   <h2>Charts</h2>
   {% for c in charts %}
-  <figure>
+  <figure class="reveal">
     <h3>{{ c.title }}</h3><div class="why">{{ c.reason }}</div>
     {% if c.img %}<img src="{{ c.img }}" alt="{{ c.title }}">{% else %}{{ c.html|safe }}{% endif %}
   </figure>
   {% else %}<p class="why">No charts could be generated for this dataset.</p>{% endfor %}
 </section>
 
-<section>
+<section class="reveal">
   <h2>Cleaning log</h2>
   <p class="why">Raw: {{ before.rows }} rows, {{ before.columns }} columns, {{ before.missing_cells }} missing cells ({{ before.missing_pct }}%), {{ before.duplicate_rows }} duplicate rows.</p>
   <ul>{% for l in log %}<li>{{ l }}</li>{% endfor %}</ul>
@@ -63,18 +77,31 @@
   {% endif %}
 </section>
 
-<section>
+<section class="reveal">
   <h2>Column profile</h2>
   <div class="scroll">{{ profile_html|safe }}</div>
   {% if features %}<p class="why" style="margin-top:12px">Features added in export: {{ features|join(", ") }}</p>{% endif %}
 </section>
 
 {% if aggregates %}
-<section><h2>SQL aggregations</h2>
+<section class="reveal"><h2>SQL aggregations</h2>
   {% for t, h in aggregates %}<h4>{{ t }}</h4><div class="scroll">{{ h|safe }}</div>{% endfor %}
 </section>
 {% endif %}
 <footer>Kora &middot; Analyst Pipeline &middot; pandas &middot; DuckDB &middot; Plotly &middot; Jinja2</footer>
 </div>
+<script>
+(function(){
+  var els=document.querySelectorAll('.reveal');
+  if(!('IntersectionObserver' in window)){els.forEach(function(e){e.classList.add('in')});}
+  else{var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target);}})},{threshold:.08});
+    els.forEach(function(e,i){e.style.transitionDelay=(e.classList.contains('kpi')?i*70:0)+'ms';io.observe(e);});}
+  document.querySelectorAll('.kpi .v').forEach(function(el){
+    var raw=el.textContent.trim(); if(!/^[\d,]+$/.test(raw)) return;
+    var to=parseInt(raw.replace(/,/g,''),10), t0=performance.now();
+    (function f(t){var k=Math.min((t-t0)/1200,1); el.textContent=Math.round(to*(1-Math.pow(1-k,3))).toLocaleString('en-IN'); if(k<1) requestAnimationFrame(f);})(t0);
+  });
+})();
+</script>
 </body>
 </html>
