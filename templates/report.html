@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }}</title>
+<style>
+  :root { --bg:#FAFAF8; --ink:#1A1A1A; --muted:#6B6B66; --line:#E4E1DA; --accent:#2F5D50; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:15px/1.65 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; -webkit-font-smoothing:antialiased; }
+  .wrap { max-width:860px; margin:0 auto; padding:64px 24px 80px; }
+  header { padding-bottom:28px; border-bottom:1px solid var(--line); }
+  header h1 { margin:0 0 6px; font-size:30px; font-weight:600; letter-spacing:-.02em; }
+  header p { margin:0; color:var(--muted); font-size:13px; }
+  section { padding:32px 0; border-bottom:1px solid var(--line); }
+  h2 { margin:0 0 14px; font-size:13px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+  h3 { margin:0 0 2px; font-size:16px; font-weight:600; } h4 { margin:18px 0 6px; font-size:15px; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:24px; padding:28px 0; }
+  .kpi .v { font-size:26px; font-weight:600; letter-spacing:-.02em; } .kpi .l { color:var(--muted); font-size:12px; }
+  .summary h4:first-child { margin-top:0; } .summary h2 { all:unset; }
+  .summary p, .summary li { max-width:68ch; } ul { padding-left:18px; } li { margin:4px 0; }
+  strong { font-weight:600; } code { background:#F1EFEA; padding:1px 5px; border-radius:4px; font-size:13px; }
+  figure { margin:0 0 36px; } figure img { width:100%; }
+  .why { color:var(--muted); font-size:13px; margin:0 0 8px; }
+  .tbl { border-collapse:collapse; width:100%; font-size:13px; }
+  .tbl th { text-align:left; font-weight:500; color:var(--muted); padding:6px 10px 6px 0; border-bottom:1px solid var(--ink); }
+  .tbl td { padding:6px 10px 6px 0; border-bottom:1px solid var(--line); }
+  .scroll { overflow-x:auto; }
+  .tag { color:var(--accent); }
+  footer { padding-top:24px; color:var(--muted); font-size:12px; }
+  @media print { section { break-inside:avoid; } .wrap { padding:0; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><h1>{{ title }}</h1><p>{{ generated }} &middot; insights: <span class="tag">{{ engine }}</span>{% if money_cols %}<br>All monetary values are in Indian Rupees (₹): {{ money_cols|join(", ") }}{% endif %}</p></header>
+
+<div class="kpis">
+  {% for k in kpis %}<div class="kpi"><div class="v">{{ k.value }}</div><div class="l">{{ k.label }}</div></div>{% endfor %}
+</div>
+
+<section class="summary" style="border-top:1px solid var(--line)">{{ insights_html|safe }}</section>
+
+<section>
+  <h2>Charts</h2>
+  {% for c in charts %}
+  <figure>
+    <h3>{{ c.title }}</h3><div class="why">{{ c.reason }}</div>
+    {% if c.img %}<img src="{{ c.img }}" alt="{{ c.title }}">{% else %}{{ c.html|safe }}{% endif %}
+  </figure>
+  {% else %}<p class="why">No charts could be generated for this dataset.</p>{% endfor %}
+</section>
+
+<section>
+  <h2>Cleaning log</h2>
+  <p class="why">Raw: {{ before.rows }} rows, {{ before.columns }} columns, {{ before.missing_cells }} missing cells ({{ before.missing_pct }}%), {{ before.duplicate_rows }} duplicate rows.</p>
+  <ul>{% for l in log %}<li>{{ l }}</li>{% endfor %}</ul>
+  {% if outliers %}
+  <h4>Outliers flagged (IQR, not removed)</h4>
+  <div class="scroll"><table class="tbl"><tr><th>Column</th><th>Count</th><th>%</th><th>Lower</th><th>Upper</th></tr>
+  {% for o in outliers %}<tr><td>{{ o.column }}</td><td>{{ o.count }}</td><td>{{ o.pct }}</td><td>{{ "%.2f"|format(o.lower) }}</td><td>{{ "%.2f"|format(o.upper) }}</td></tr>{% endfor %}</table></div>
+  {% endif %}
+</section>
+
+<section>
+  <h2>Column profile</h2>
+  <div class="scroll">{{ profile_html|safe }}</div>
+  {% if features %}<p class="why" style="margin-top:12px">Features added in export: {{ features|join(", ") }}</p>{% endif %}
+</section>
+
+{% if aggregates %}
+<section><h2>SQL aggregations</h2>
+  {% for t, h in aggregates %}<h4>{{ t }}</h4><div class="scroll">{{ h|safe }}</div>{% endfor %}
+</section>
+{% endif %}
+<footer>Kora &middot; Analyst Pipeline &middot; pandas &middot; DuckDB &middot; Plotly &middot; Jinja2</footer>
+</div>
+</body>
+</html>
