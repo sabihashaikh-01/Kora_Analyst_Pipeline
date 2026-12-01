@@ -3,11 +3,20 @@ import os
 import time
 import requests
 
+AUTO = "Auto (Gemini, falls back to Groq)"
 RULE_BASED = "Rule-based (no LLM, zero setup)"
 OLLAMA = "Ollama (local, fully offline)"
 GROQ = "Groq (free tier API)"
 GEMINI = "Google Gemini (free tier API)"
-PROVIDERS = [RULE_BASED, OLLAMA, GROQ, GEMINI]
+PROVIDERS = [AUTO, RULE_BASED, OLLAMA, GROQ, GEMINI]
+
+# Keys read from server-side secrets by the app (never typed-in user keys, never sent to the browser).
+SERVER_KEYS = {}
+
+
+def label(provider):
+    return {GEMINI: "Gemini", GROQ: "Groq", OLLAMA: "Ollama", AUTO: "Auto", RULE_BASED: "Rule-based"}.get(provider, provider)
+
 
 # Model names change over time - editable in the UI. Gemini falls back automatically (see below).
 DEFAULT_MODELS = {OLLAMA: "llama3.2", GROQ: "llama-3.3-70b-versatile", GEMINI: "gemini-3.5-flash"}
@@ -42,16 +51,19 @@ def _gemini_once(prompt, system, model, api_key, timeout):
 RETRYABLE = (500, 502, 503, 504)
 
 
-def _gemini(prompt, system, model, api_key, timeout):
+def _gemini(prompt, system, model, api_key, timeout, quick=False):
     """Retry a busy model a few times, then fall back to other Flash models."""
     tried, overloaded, discovered = [], False, False
     candidates = [model] + [m for m in GEMINI_FALLBACKS if m != model]
+    if quick:                                         # Auto mode: give up fast, Groq is waiting
+        candidates = candidates[:2]
+    tries = 2 if quick else 3
     while candidates:
         m = candidates.pop(0)
         tried.append(m)
-        for attempt in range(3):                      # 503 = "high demand": wait and retry
+        for attempt in range(tries):                  # 503 = "high demand": wait and retry
             r = _gemini_once(prompt, system, m, api_key, timeout)
-            if r.status_code in RETRYABLE and attempt < 2:
+            if r.status_code in RETRYABLE and attempt < tries - 1:
                 time.sleep(1.5 * (attempt + 1))
                 continue
             break
@@ -89,7 +101,9 @@ def _gemini(prompt, system, model, api_key, timeout):
 
 
 def call_llm(provider, prompt, system="You are a careful senior data analyst.", model="",
-             api_key="", ollama_url="http://localhost:11434", timeout=120) -> str:
+             api_key="", ollama_url="http://localhost:11434", timeout=120, quick=False) -> str:
+    if provider == AUTO:
+        return _auto(prompt, system, timeout)[0]
     model = model or DEFAULT_MODELS.get(provider, "")
     api_key = api_key or os.getenv(ENV_KEYS.get(provider, ""), "")
     try:
@@ -113,11 +127,38 @@ def call_llm(provider, prompt, system="You are a careful senior data analyst.", 
         if provider == GEMINI:
             if not api_key:
                 raise RuntimeError("Gemini API key missing (free at aistudio.google.com).")
-            return _gemini(prompt, system, model, api_key, timeout)
+            return _gemini(prompt, system, model, api_key, timeout, quick)
     except requests.Timeout:
         raise RuntimeError("The model took too long to answer. Try again in a moment.")
     except requests.ConnectionError:
-        raise RuntimeError("Could not connect. Is Ollama running (`ollama serve`) and the model pulled?")
+        if provider == OLLAMA:
+            raise RuntimeError("Could not connect. Is Ollama running (`ollama serve`) and the model pulled?")
+        raise RuntimeError(f"Could not reach {label(provider)}. Check the network connection and try again.")
     except requests.HTTPError as e:
         raise RuntimeError(f"{provider} returned an error: {e.response.status_code} {e.response.text[:200]}")
     raise RuntimeError("No LLM provider selected.")
+
+
+def _auto(prompt, system, timeout):
+    """Try Gemini first, then Groq. Returns (text, provider_that_answered)."""
+    order = [p for p in (GEMINI, GROQ) if SERVER_KEYS.get(p) or os.getenv(ENV_KEYS[p], "")]
+    if not order:
+        raise RuntimeError("Auto mode needs GEMINI_API_KEY and/or GROQ_API_KEY saved in Streamlit Secrets.")
+    errors = []
+    for p in order:
+        try:
+            key = SERVER_KEYS.get(p, "")
+            text = call_llm(p, prompt, system=system, api_key=key, timeout=timeout, quick=(p != order[-1]))
+            return text, p
+        except Exception as e:
+            errors.append(f"{label(p)}: {e}")
+    raise RuntimeError("All engines failed. " + " | ".join(errors))
+
+
+def call_llm_with_info(provider, prompt, system="You are a careful senior data analyst.", model="",
+                       api_key="", ollama_url="http://localhost:11434", timeout=120):
+    """Like call_llm but also returns a label of the engine that actually answered."""
+    if provider == AUTO:
+        text, used = _auto(prompt, system, timeout)
+        return text, f"Auto → {label(used)}"
+    return call_llm(provider, prompt, system, model, api_key, ollama_url, timeout), label(provider)
