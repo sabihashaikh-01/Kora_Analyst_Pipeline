@@ -5,6 +5,9 @@
 Upload a messy dataset → **Clean → ETL → Analyze → auto-select charts → report → chat with your data.**
 Everything is free and open source. No LLM is required (rule-based mode works out of the box).
 
+👉 Use it here: https://koraanalystpipeline-hrqdct65fuhimbrwdkhuvk.streamlit.app/  
+
+
 ## Quick start
 ```bash
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
