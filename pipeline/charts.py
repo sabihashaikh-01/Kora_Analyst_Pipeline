@@ -25,7 +25,8 @@ def _style(fig, title):
     fig.update_layout(
         title=dict(text=title, x=0, font=dict(size=15)), template=TEMPLATE, colorway=PALETTE, height=400,
         margin=dict(l=40, r=20, t=56, b=40), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family="Inter, system-ui, -apple-system, Segoe UI, sans-serif", size=12, color="#1A1A1A"))
+        font=dict(family="Inter, system-ui, -apple-system, Segoe UI, sans-serif", size=12, color="#1A1A1A"),
+        hoverlabel=dict(bgcolor="#1A1A1A", bordercolor="#1A1A1A", font=dict(color="#FAFAF8", size=12)))
     fig.update_xaxes(showgrid=False, linecolor="#D9D6CF")
     fig.update_yaxes(gridcolor="#ECE9E3", linecolor="#D9D6CF")
     return fig
