@@ -31,12 +31,27 @@ def _secret(name):
 
 with st.sidebar:
     st.header("Settings")
-    _has_gemini = bool(_secret("GEMINI_API_KEY"))
+    llm.SERVER_KEYS.update({llm.GEMINI: _secret("GEMINI_API_KEY"), llm.GROQ: _secret("GROQ_API_KEY")})
+    _have = [p for p in (llm.GEMINI, llm.GROQ) if llm.SERVER_KEYS.get(p)]
     provider = st.selectbox("Insights / chat engine", llm.PROVIDERS,
-                            index=llm.PROVIDERS.index(llm.GEMINI) if _has_gemini else 0)
+                            index=0 if _have else llm.PROVIDERS.index(llm.RULE_BASED))
     model = api_key = ""
     ollama_url = "http://localhost:11434"
-    if provider != llm.RULE_BASED:
+    if provider == llm.AUTO:
+        if _have:
+            st.caption("Order: " + " → ".join(llm.label(p) for p in _have) +
+                       ". Switches automatically if one is busy or rate-limited.")
+            if st.button("Test connection"):
+                for p in _have:
+                    try:
+                        llm.call_llm(p, "Reply with the single word: ok", api_key=llm.SERVER_KEYS[p])
+                        st.success(f"{llm.label(p)}: connected.")
+                    except Exception as e:
+                        st.error(f"{llm.label(p)}: {e}")
+        else:
+            st.warning("Save GEMINI_API_KEY and/or GROQ_API_KEY in Streamlit Secrets to use Auto.")
+        st.caption("Only compact aggregate summaries are sent to the model, never your full data.")
+    elif provider != llm.RULE_BASED:
         model = st.text_input("Model", llm.DEFAULT_MODELS[provider])
         if provider == llm.OLLAMA:
             ollama_url = st.text_input("Ollama URL", ollama_url)
