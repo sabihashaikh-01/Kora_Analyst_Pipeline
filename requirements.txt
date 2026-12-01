@@ -1,0 +1,14 @@
+streamlit>=1.35
+pandas>=2.0
+numpy
+plotly>=5.20
+duckdb>=1.0
+jinja2
+requests
+openpyxl
+pyarrow
+chardet
+
+# Optional: PDF export (static chart images + PDF rendering)
+# weasyprint
+# kaleido
