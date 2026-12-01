@@ -43,7 +43,7 @@ with st.sidebar:
             st.caption("Run `ollama pull " + (model or "llama3.2") + "` once, then keep Ollama running.")
         else:
             env = llm.ENV_KEYS[provider]
-                       preset = _secret(env)          # stays on the server; never sent to the browser
+            preset = _secret(env)          # stays on the server; never sent to the browser
             if preset:
                 api_key = preset
                 st.caption("Using the key saved in Secrets (hidden).")
