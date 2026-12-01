@@ -1,5 +1,6 @@
 """Thin wrappers for FREE LLM backends. Only compact summaries are ever sent, never raw data."""
 import os
+import time
 import requests
 
 RULE_BASED = "Rule-based (no LLM, zero setup)"
@@ -38,16 +39,28 @@ def _gemini_once(prompt, system, model, api_key, timeout):
     return r
 
 
+RETRYABLE = (500, 502, 503, 504)
+
+
 def _gemini(prompt, system, model, api_key, timeout):
-    tried, candidates = [], [model] + [m for m in GEMINI_FALLBACKS if m != model]
-    discovered = False
+    """Retry a busy model a few times, then fall back to other Flash models."""
+    tried, overloaded, discovered = [], False, False
+    candidates = [model] + [m for m in GEMINI_FALLBACKS if m != model]
     while candidates:
         m = candidates.pop(0)
         tried.append(m)
-        r = _gemini_once(prompt, system, m, api_key, timeout)
-        if r.status_code in (400, 404) and ("not found" in r.text.lower() or "not supported" in r.text.lower()
-                                            or r.status_code == 404):
-            if not candidates and not discovered:      # last resort: ask the API what exists
+        for attempt in range(3):                      # 503 = "high demand": wait and retry
+            r = _gemini_once(prompt, system, m, api_key, timeout)
+            if r.status_code in RETRYABLE and attempt < 2:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            break
+        if r.status_code in RETRYABLE:                # still busy -> try the next model
+            overloaded = True
+            continue
+        if r.status_code == 404 or (r.status_code == 400 and (
+                "not found" in r.text.lower() or "not supported" in r.text.lower())):
+            if not candidates and not discovered:     # last resort: ask the API what exists
                 discovered = True
                 try:
                     candidates = [x for x in list_gemini_models(api_key) if x not in tried][:4]
@@ -68,6 +81,9 @@ def _gemini(prompt, system, model, api_key, timeout):
         if not text:
             raise RuntimeError("Gemini returned an empty response.")
         return text
+    if overloaded:
+        raise RuntimeError("Gemini is overloaded right now (tried " + ", ".join(tried) +
+                           "). This is temporary on Google's side - click 'Re-run' in a minute.")
     raise RuntimeError("No working Gemini model found (tried: " + ", ".join(tried) +
                        "). Type a valid model name in the sidebar.")
 
@@ -98,6 +114,8 @@ def call_llm(provider, prompt, system="You are a careful senior data analyst.", 
             if not api_key:
                 raise RuntimeError("Gemini API key missing (free at aistudio.google.com).")
             return _gemini(prompt, system, model, api_key, timeout)
+    except requests.Timeout:
+        raise RuntimeError("The model took too long to answer. Try again in a moment.")
     except requests.ConnectionError:
         raise RuntimeError("Could not connect. Is Ollama running (`ollama serve`) and the model pulled?")
     except requests.HTTPError as e:
